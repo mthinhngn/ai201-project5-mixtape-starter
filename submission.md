@@ -74,4 +74,17 @@ Your fix and side-effect check: I changed the return line to iterate over `songs
 
 ## Commit History Evidence
 
-To be completed after final verification.
+`git log --oneline --decorate -10` on `bugfix/mixtape` after the five fixes:
+
+```text
+a6a5037 (HEAD -> bugfix/mixtape) fix: return final playlist song
+9f8ffbb fix: notify sharers when songs are rated
+3f73cba fix: deduplicate song search results
+9a3eddc fix: limit listening now feed to today
+49f69ca fix: preserve listening streak across Sunday
+384afd6 docs: add submission map and AI usage draft
+2dfdeaa (origin/main) Add .gitignore file and update README with setup instructions
+7b64551 initial commit
+```
+
+Regression test added: `tests/test_feed.py` would have caught Issue #2 because it verifies that a previous-night listening event is excluded from the next morning's listening-now feed while same-day listening remains visible. `tests/test_notifications.py` also covers Issue #4 by verifying that rating another user's song creates a `song_rated` notification and self-rating does not.
