@@ -22,7 +22,15 @@ Data flow example - viewing a playlist's songs: a client sends `GET /playlists/<
 
 ## Root Cause Analysis Entries
 
-To be completed after each fix commit.
+### Issue #1 - My listening streak keeps resetting
+
+How I reproduced it: I ran the existing streak tests and reproduced the failure in `test_streak_increments_on_sunday`. The test listens on Saturday, June 15, 2024, then again on Sunday, June 16, 2024. The expected streak is 2 because the listens are on consecutive calendar days, but the buggy code left the streak at 1.
+
+How I found the root cause: I started from the reported endpoint, `GET /users/<user_id>/streak`, and followed `routes/users.py` to `services/streak_service.get_streak()`. Because the endpoint only reads the stored streak, I traced where streaks are written: `routes/songs.py` calls `record_listening_event()` for `POST /songs/<song_id>/listen`, and that calls `update_listening_streak()`. The moment I was confident was when `update_listening_streak()` calculated `days_since_last == 1` but also required `today.weekday() != 6`, which excludes Sundays even though Sunday is a valid consecutive day after Saturday.
+
+The root cause: Python's `date.weekday()` returns `6` for Sunday. The streak rule should increment whenever `days_since_last == 1`, regardless of the weekday. The extra Sunday check turned every Saturday-to-Sunday listen into the reset path, so a user with a 12-day streak on Saturday would become 1 on Sunday morning even though they had not skipped a day.
+
+Your fix and side-effect check: I removed the weekday condition and let any one-day gap increment the streak. I checked the full streak test file, which covers new-user streak start, same-day double listening, normal consecutive weekdays, skipped-day reset, and the Sunday boundary. This is sufficient because the changed branch only decides what happens when the date difference is exactly one day; the zero-day and skipped-day branches are separate and still pass.
 
 ## Commit History Evidence
 
