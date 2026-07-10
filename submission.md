@@ -32,6 +32,16 @@ The root cause: Python's `date.weekday()` returns `6` for Sunday. The streak rul
 
 Your fix and side-effect check: I removed the weekday condition and let any one-day gap increment the streak. I checked the full streak test file, which covers new-user streak start, same-day double listening, normal consecutive weekdays, skipped-day reset, and the Sunday boundary. This is sufficient because the changed branch only decides what happens when the date difference is exactly one day; the zero-day and skipped-day branches are separate and still pass.
 
+### Issue #2 - Friends Listening Now shows people from yesterday
+
+How I reproduced it: I created a viewer/friend pair in an in-memory database, inserted a friendship row, and added a listening event for the friend at 2026-07-09 23:00 UTC. Then I patched the service's current time to 2026-07-10 09:00 UTC and called `get_friends_listening_now()`. The buggy service returned that friend even though the event was from the previous calendar day.
+
+How I found the root cause: I started from `GET /feed/<user_id>/listening-now` in `routes/feed.py`, which delegates directly to `services/feed_service.get_friends_listening_now()`. In that function I followed the query filters and found that the code calculated `cutoff = datetime.now(timezone.utc) - RECENT_THRESHOLD`, where `RECENT_THRESHOLD` was 24 hours. The moment I was confident was matching the report's exact timing: an 11pm event is still newer than the rolling 24-hour cutoff at 9am the next morning, so the query was doing what it said, but not what the feature required.
+
+The root cause: The function used a rolling 24-hour window instead of the current calendar day. "Played today" and "played in the last 24 hours" are different around midnight. Because the condition was `ListeningEvent.listened_at >= cutoff`, yesterday evening stayed visible until the same time the next day.
+
+Your fix and side-effect check: I changed the cutoff to the start of the current UTC day by replacing the current time's hour, minute, second, and microsecond with zero. I added a regression test where a friend has both a previous-night event and a same-morning event; the listening-now feed returns only the same-day event. I also checked `get_activity_feed()` in the same test file to confirm the general history feed still returns older events, because that feature is intentionally not filtered to today.
+
 ## Commit History Evidence
 
 To be completed after final verification.
