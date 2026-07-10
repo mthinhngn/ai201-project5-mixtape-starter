@@ -52,6 +52,16 @@ The root cause: `song_tags` is a many-to-many association table, so joining it c
 
 Your fix and side-effect check: I removed the tag join and the unused imports from `search_service.py`, leaving search as a direct query against `Song` title and artist. The existing search tests check matching by title/artist, empty results for no match, and no duplicate output for songs with zero, one, or multiple tags. Those tests are sufficient because tag names are still loaded by `Song.to_dict()` through the model relationship; the search query itself does not need to join tags.
 
+### Issue #4 - I got notified when a friend added my song to a playlist but not when they rated it
+
+How I reproduced it: I created an owner, a friend, and a song shared by the owner in an in-memory database. Then I called `rate_song(friend_id, song_id, 5)` and counted notifications for the owner. The rating was saved, but the owner had zero notifications afterward.
+
+How I found the root cause: I started at `POST /songs/<song_id>/rate` in `routes/songs.py`, which calls `services.notification_service.rate_song()`. I compared that function with `add_to_playlist()` in the same service because playlist-add notifications were reported as working. The moment I was confident was the structural mismatch: `add_to_playlist()` checks `song.shared_by != added_by_user_id` and calls `create_notification()`, while `rate_song()` commits the rating and returns without any notification branch.
+
+The root cause: Rating persistence and rating notification were not wired together. The service imported `Notification` and had a reusable `create_notification()` helper, but `rate_song()` never called it. Because the route delegates all business logic to the service, there was no later step that could create the missing `song_rated` notification.
+
+Your fix and side-effect check: After the rating is created or updated and committed, I added the same ownership guard used by playlist adds: if the rater is not the original sharer, create a `song_rated` notification for `song.shared_by`. I added regression tests confirming that a friend's rating creates a notification with the expected body and that rating your own song does not notify yourself. The self-rating check is the related behavior most likely to be affected by adding a notification branch.
+
 ## Commit History Evidence
 
 To be completed after final verification.
