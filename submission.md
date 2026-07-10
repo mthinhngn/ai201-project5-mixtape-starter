@@ -62,6 +62,16 @@ The root cause: Rating persistence and rating notification were not wired togeth
 
 Your fix and side-effect check: After the rating is created or updated and committed, I added the same ownership guard used by playlist adds: if the rater is not the original sharer, create a `song_rated` notification for `song.shared_by`. I added regression tests confirming that a friend's rating creates a notification with the expected body and that rating your own song does not notify yourself. The self-rating check is the related behavior most likely to be affected by adding a notification branch.
 
+### Issue #5 - The last song in a playlist never shows up
+
+How I reproduced it: I ran the existing playlist tests. `test_playlist_returns_all_songs` created a playlist with five ordered songs and expected five results, but `get_playlist_songs()` returned four. `test_playlist_returns_songs_in_order` also showed the returned titles ended at "Track 4" instead of including "Track 5".
+
+How I found the root cause: I started from `GET /playlists/<playlist_id>/songs` in `routes/playlists.py`, which calls `services.playlist_service.get_playlist_songs()`. I followed the query and saw that it correctly joined `Song` through `playlist_entries`, filtered by playlist id, and ordered by `playlist_entries.position`. The moment I was confident was the final return line: it converted `songs[:-1]` to dictionaries, which intentionally excludes the last element of the already-correct query result.
+
+The root cause: The function had an off-by-one slicing error at the return step. `songs[:-1]` means "all songs except the final song", so no matter how many songs the playlist contained, the most recently positioned song was dropped after the database query had already fetched it correctly.
+
+Your fix and side-effect check: I changed the return line to iterate over `songs` instead of `songs[:-1]`. I checked the playlist test file, which confirms all songs are returned, the order remains `Track 1` through `Track 5`, and an empty playlist still returns an empty list. That side-effect check matters because removing the slice should not disturb ordering or empty-list behavior.
+
 ## Commit History Evidence
 
 To be completed after final verification.
