@@ -42,6 +42,16 @@ The root cause: The function used a rolling 24-hour window instead of the curren
 
 Your fix and side-effect check: I changed the cutoff to the start of the current UTC day by replacing the current time's hour, minute, second, and microsecond with zero. I added a regression test where a friend has both a previous-night event and a same-morning event; the listening-now feed returns only the same-day event. I also checked `get_activity_feed()` in the same test file to confirm the general history feed still returns older events, because that feature is intentionally not filtered to today.
 
+### Issue #3 - The same song keeps showing up twice in search
+
+How I reproduced it: I used a controlled search setup with "Crown Heights Anthem" assigned three tags. The underlying SQL join path produced three rows for the one matching song, one per tag. In this local SQLAlchemy version, `query(Song).all()` identity-deduplicated the final ORM objects, so the public service returned one item during my run; however, the query path still reproduced the duplicate-producing condition described in the report.
+
+How I found the root cause: I started at `GET /songs/search?q=Anthem` in `routes/songs.py`, which calls `services/search_service.search_songs()`. I read the search function and noticed it only filters on `Song.title` and `Song.artist`, but it still performs an `outerjoin()` to the `song_tags` association table. The moment I was confident was when I queried `Song.id` through that same join and saw three underlying rows for the multi-tag song.
+
+The root cause: `song_tags` is a many-to-many association table, so joining it creates one result row for each tag attached to a song. Search does not use tag fields in its filter, so the join cannot improve matching; it only changes the row cardinality. A song with three tags can therefore appear three times in a query result path that does not deduplicate by song id.
+
+Your fix and side-effect check: I removed the tag join and the unused imports from `search_service.py`, leaving search as a direct query against `Song` title and artist. The existing search tests check matching by title/artist, empty results for no match, and no duplicate output for songs with zero, one, or multiple tags. Those tests are sufficient because tag names are still loaded by `Song.to_dict()` through the model relationship; the search query itself does not need to join tags.
+
 ## Commit History Evidence
 
 To be completed after final verification.
